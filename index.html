@@ -192,6 +192,19 @@ footer button{color:var(--pri);text-decoration:underline;margin:0 5px}
   .pl{grid-template-columns:1fr;overflow:auto;max-height:100%}
   .vr .th{width:104px}
 }
+
+/* 01-12 protection : filigrane au nom de l'élève, flou hors focus, pas d'impression */
+.fg{position:fixed;inset:0;z-index:9999;pointer-events:none;overflow:hidden;display:none}
+.fg.on{display:block}
+.fg .tuile{position:absolute;inset:-50%;display:flex;flex-wrap:wrap;gap:90px 120px;align-content:flex-start;transform:rotate(-24deg);opacity:.10}
+.fg .tuile span{font:600 15px/1 system-ui,sans-serif;color:#0b1b34;white-space:nowrap}
+.fg .mob{position:absolute;font:700 17px/1.2 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 1px #000;opacity:.55;transition:left 1.2s,top 1.2s;white-space:nowrap}
+body.cache .side,body.cache .main,body.cache .modal{filter:blur(28px) grayscale(1)}
+body.cache::after{content:"Boussole · contenu protégé — reviens sur la fenêtre pour continuer";position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:rgba(11,27,52,.75);color:#fff;font:600 18px system-ui,sans-serif;text-align:center;padding:20px}
+.pl,.lis,.wrap{-webkit-user-select:none;user-select:none}
+.wrap textarea,.wrap input,#lnotes{-webkit-user-select:text;user-select:text}
+img,svg{-webkit-user-drag:none}
+@media print{body *{display:none!important}body::before{content:"Impression désactivée — Boussole";display:block!important}}
 </style>
 </head>
 <body>
@@ -212,31 +225,32 @@ footer button{color:var(--pri);text-decoration:underline;margin:0 5px}
 <div class="modal" id="lecteur" onclick="if(event.target===this)fermer()">
   <button class="x" onclick="fermer()">✕</button>
   <div class="pl">
-    <div class="scr"><iframe id="ifr" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+    <div class="scr"><iframe id="ifr" allow="autoplay; encrypted-media"></iframe></div>
     <div class="side2">
       <small id="lmod"></small><h3 id="lti"></h3>
       <textarea id="lnotes" placeholder="Mes notes : ce que j'ai compris, ce qui reste flou…"></textarea>
       <button class="btn p" id="lvu" style="justify-content:center">✓ Vue · vidéo suivante</button>
-      <div class="duo"><button class="btn g" id="lprec" style="justify-content:center">◀ Précédente</button><a class="btn g" id="lyt" target="_blank" rel="noopener" style="justify-content:center;text-decoration:none">YouTube ↗</a></div>
+      <div class="duo"><button class="btn g" id="lprec" style="justify-content:center">◀ Précédente</button></div>
     </div>
   </div>
 </div>
 <div class="modal" id="liseuse" onclick="if(event.target===this)fermerPdf()">
   <button class="x" onclick="fermerPdf()">✕</button>
   <div class="lis"><div class="lh2"><div><small id="pmod"></small><h3 id="pti" style="font-size:16px"></h3></div>
-    <div style="display:flex;gap:8px"><a class="btn g" id="pnew" target="_blank" rel="noopener" style="text-decoration:none">Ouvrir à part ↗</a><button class="btn o" id="plu">✓ Chapitre lu</button></div></div>
+    <div style="display:flex;gap:8px"><button class="btn o" id="plu">✓ Chapitre lu</button></div></div>
     <iframe id="pifr" title="Chapitre du manuel"></iframe></div>
 </div>
 <div class="toast" id="toast"></div>
+<div class="fg" id="fg"><div class="tuile" id="fgT"></div><div class="mob" id="fgM"></div></div>
 <div class="login" id="login" style="display:none"><form class="box" onsubmit="event.preventDefault();connexion()">
   <div class="lg"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="none" stroke="#d9a63c" stroke-width="5"/><path d="M50 12 L61 50 L50 88 L39 50Z" fill="#d9a63c"/><path d="M50 50 L61 50 L50 88 L39 50Z" fill="#7f90ad"/><circle cx="50" cy="50" r="5" fill="#0b1b34"/></svg><div><b>Boussole</b><span>l'école du jeune trader</span></div></div>
   <h2>Connexion</h2><p>Entre l'identifiant et le mot de passe que ton formateur t'a donnés.</p>
   <label for="lid">Identifiant</label><input id="lid" autocomplete="username" autocapitalize="none" required>
   <label for="lpw">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password" required>
   <div class="err" id="lerr"></div><button class="btn p" type="submit">Se connecter</button></form></div>
-<script>const VERSION = "20261119-124046";</script>
+<script>const VERSION = "20261201-162600";</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="extras.js?v=20261119-124046"></script>
+<script src="extras.js?v=20261201-162600"></script>
 <script>
 const $ = s => document.querySelector(s), page = $('#page');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -292,7 +306,7 @@ async function demarrer() {
   if (!MODULES.length) { await sb.auth.signOut(); return montrerLogin('Connexion impossible pour le moment. Réessaie.'); }
   indexer();
   if (pg.data) U = {vu: pg.data.vu || {}, notes: pg.data.notes || {}};
-  $('#login').style.display = 'none'; $('#mProf').style.display = PROF ? '' : 'none';
+  filigrane(); bougerFiligrane(); $('#login').style.display = 'none'; $('#mProf').style.display = PROF ? '' : 'none';
   route();
 }
 const vu = id => !!U.vu[id];
@@ -472,7 +486,6 @@ function jouer(id) {
   const les = lecons(m).find(l => l.vids.some(x => x.id === id));
   $('#ifr').src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&hl=fr&modestbranding=1`;
   $('#lmod').textContent = `Module ${m.k}${les ? ' · ' + les.titre : ''}`; $('#lti').textContent = v.t;
-  $('#lyt').href = 'https://www.youtube.com/watch?v=' + id;
   const nt = $('#lnotes'); nt.value = U.notes[id] || ''; nt.oninput = () => { U.notes[id] = nt.value; save(); };
   $('#lprec').onclick = () => k > 0 && jouer(seq[k - 1].id);
   $('#lvu').onclick = () => { cocher(id, true); k < seq.length - 1 ? jouer(seq[k + 1].id) : (fermer(), toast(`✓ Toutes les vidéos du module ${m.k} sont vues`)); };
@@ -486,7 +499,7 @@ async function ouvrirPdf(chemin, sous, titre, onLu) {
   if (s.error) { if (w) w.close(); toast('⚠️ Chapitre indisponible : reconnecte-toi'); return; }
   const url = s.data.signedUrl;
   if (w) { w.location = url; if (onLu) setTimeout(() => { if (confirm('As-tu lu le chapitre ? Le cocher comme lu ?')) onLu(); }, 800); return; }
-  $('#pifr').src = url + '#view=FitH'; $('#pmod').textContent = sous; $('#pti').textContent = titre; $('#pnew').href = url;
+  $('#pifr').src = url + '#toolbar=0&navpanes=0&view=FitH'; $('#pmod').textContent = sous; $('#pti').textContent = titre;
   $('#plu').style.display = onLu ? '' : 'none'; $('#plu').onclick = onLu;
   $('#liseuse').classList.add('on'); document.body.style.overflow = 'hidden';
 }
@@ -512,6 +525,30 @@ function route() {
   go(i >= 0 && ouvert(i) ? i : null);
 }
 window.addEventListener('hashchange', () => { const want = location.hash === '#eleves' ? -2 : location.hash === '#lexique' ? -1 : (location.hash.match(/^#m(.+)$/) ? MODULES.findIndex(m => '#m' + m.k === location.hash) : null); if (want !== cur) route(); });
+
+// ───────── 01-12 protection du contenu (filigrane au nom de l'élève, flou hors focus, raccourcis bloqués)
+function filigrane() {
+  if (!MOI) return;
+  const d = new Date(), h = d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+  const txt = `${MOI.n || MOI.l} · ${MOI.l} · ${h}`;
+  $('#fgT').innerHTML = Array(160).fill(`<span>${esc(txt)}</span>`).join('');
+  $('#fgM').textContent = txt; $('#fg').classList.add('on');
+}
+function bougerFiligrane() { const m = $('#fgM'); m.style.left = (5 + Math.random() * 60) + '%'; m.style.top = (8 + Math.random() * 80) + '%'; }
+function cacher(on) { document.body.classList.toggle('cache', !!on && !!MOI); }
+setInterval(() => cacher(!document.hasFocus()), 250);
+window.addEventListener('blur', () => cacher(!document.hasFocus()));
+document.addEventListener('visibilitychange', () => cacher(document.hidden));
+setInterval(filigrane, 60 * 1000); setInterval(bougerFiligrane, 4000);
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('dragstart', e => e.preventDefault());
+document.addEventListener('copy', e => { if (!e.target.closest || !e.target.closest('textarea,input')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  const k = (e.key || '').toLowerCase(), c = e.ctrlKey || e.metaKey;
+  const bloque = k === 'printscreen' || k === 'f12' || (c && ['s', 'p', 'u'].includes(k)) || (c && e.shiftKey && ['i', 'j', 'c', 's'].includes(k)) || (e.metaKey && e.shiftKey && ['3', '4', '5'].includes(k));
+  if (bloque) { e.preventDefault(); e.stopPropagation(); cacher(true); setTimeout(() => cacher(!document.hasFocus()), 1500); toast('🔒 Capture et copie désactivées sur Boussole'); }
+}, true);
+document.addEventListener('keyup', e => { if ((e.key || '').toLowerCase() === 'printscreen') { try { navigator.clipboard.writeText('Boussole · contenu protégé'); } catch (_) {} } }, true);
 demarrer();
 </script>
 </body>
