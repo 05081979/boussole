@@ -165,6 +165,7 @@ a{color:var(--pri)}
 .lis{width:min(1100px,100%);height:min(92vh,1200px);background:#fff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
 .lis .lh2{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .lis .lh2 small{color:var(--dim)}.lis iframe{flex:1;border:0;width:100%}
+.pcv{flex:1;overflow:auto;background:#525659;padding:14px 0}.pcv canvas{display:block;margin:0 auto 12px;max-width:calc(100% - 20px);box-shadow:0 2px 10px rgba(0,0,0,.4);background:#fff;pointer-events:none}.pcv .att{color:#fff;text-align:center;padding:40px;font:600 15px system-ui}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(30px);background:var(--nav);color:#fff;padding:11px 18px;border-radius:10px;opacity:0;transition:.3s;z-index:60;font-size:14px;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%)}
 footer{color:var(--dim);font-size:12.5px;text-align:center;padding:30px 0 0}
@@ -238,7 +239,7 @@ img,svg{-webkit-user-drag:none}
   <button class="x" onclick="fermerPdf()">✕</button>
   <div class="lis"><div class="lh2"><div><small id="pmod"></small><h3 id="pti" style="font-size:16px"></h3></div>
     <div style="display:flex;gap:8px"><button class="btn o" id="plu">✓ Chapitre lu</button></div></div>
-    <iframe id="pifr" title="Chapitre du manuel"></iframe></div>
+    <div class="pcv" id="pcv"></div></div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="fg" id="fg"><div class="tuile" id="fgT"></div><div class="mob" id="fgM"></div></div>
@@ -248,9 +249,10 @@ img,svg{-webkit-user-drag:none}
   <label for="lid">Identifiant</label><input id="lid" autocomplete="username" autocapitalize="none" required>
   <label for="lpw">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password" required>
   <div class="err" id="lerr"></div><button class="btn p" type="submit">Se connecter</button></form></div>
-<script>const VERSION = "20261201-162600";</script>
+<script>const VERSION = "20261201-164500";</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="extras.js?v=20261201-162600"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="extras.js?v=20261201-164500"></script>
 <script>
 const $ = s => document.querySelector(s), page = $('#page');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -493,17 +495,33 @@ function jouer(id) {
 }
 function fermer() { if (!$('#lecteur').classList.contains('on')) return; $('#ifr').src = ''; $('#lecteur').classList.remove('on'); document.body.style.overflow = ''; rendu(); }
 function lirePdf(i) { const m = MODULES[i]; ouvrirPdf(m.ch.f, `Module ${m.k} · ${m.ch.p} pages`, m.titre, () => { cocher('ch' + m.k, true); fermerPdf(); }); }
+// 01-12 : le chapitre n'est plus un fichier PDF ouvert dans le navigateur : il est téléchargé par la session (aucun lien),
+// dessiné page par page dans Boussole (pdf.js), sous le filigrane de l'élève — rien à enregistrer, imprimer ou ouvrir à part.
+let PDFJOB = 0;
 async function ouvrirPdf(chemin, sous, titre, onLu) {
-  const w = mobile() ? window.open('', '_blank') : null;
-  const s = await sb.storage.from('chapitres').createSignedUrl(chemin, 3600);
-  if (s.error) { if (w) w.close(); toast('⚠️ Chapitre indisponible : reconnecte-toi'); return; }
-  const url = s.data.signedUrl;
-  if (w) { w.location = url; if (onLu) setTimeout(() => { if (confirm('As-tu lu le chapitre ? Le cocher comme lu ?')) onLu(); }, 800); return; }
-  $('#pifr').src = url + '#toolbar=0&navpanes=0&view=FitH'; $('#pmod').textContent = sous; $('#pti').textContent = titre;
+  const job = ++PDFJOB, box = $('#pcv');
+  box.innerHTML = '<div class="att">Chargement du chapitre…</div>';
+  $('#pmod').textContent = sous; $('#pti').textContent = titre;
   $('#plu').style.display = onLu ? '' : 'none'; $('#plu').onclick = onLu;
   $('#liseuse').classList.add('on'); document.body.style.overflow = 'hidden';
+  const d = await sb.storage.from('chapitres').download(chemin);
+  if (d.error || job !== PDFJOB) { if (d.error) { fermerPdf(); toast('⚠️ Chapitre indisponible : reconnecte-toi'); } return; }
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({data: new Uint8Array(await d.data.arrayBuffer())}).promise;
+    if (job !== PDFJOB) return;
+    box.innerHTML = '';
+    const w = Math.min(box.clientWidth - 20, 1000), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (let n = 1; n <= doc.numPages; n++) {
+      const pg = await doc.getPage(n); if (job !== PDFJOB) return;
+      const v0 = pg.getViewport({scale: 1}), vp = pg.getViewport({scale: w / v0.width * dpr});
+      const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = (vp.width / dpr) + 'px';
+      box.appendChild(cv);
+      await pg.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise;
+    }
+  } catch (e) { if (job === PDFJOB) { fermerPdf(); toast('⚠️ Chapitre illisible pour le moment'); } }
 }
-function fermerPdf() { if (!$('#liseuse').classList.contains('on')) return; $('#pifr').src = 'about:blank'; $('#liseuse').classList.remove('on'); document.body.style.overflow = ''; rendu(); }
+function fermerPdf() { if (!$('#liseuse').classList.contains('on')) return; PDFJOB++; $('#pcv').innerHTML = ''; $('#liseuse').classList.remove('on'); document.body.style.overflow = ''; rendu(); }
 function extra(i) { const e = EXTRAS[i]; ouvrirPdf(e.f, `Tome ${e.tome} · ${e.p} pages`, e.t); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { fermer(); fermerPdf(); } });
 function exporterAncien() { const code = btoa(unescape(encodeURIComponent(JSON.stringify({compte: MOI.l, vu: U.vu, notes: U.notes})))); navigator.clipboard?.writeText(code).then(() => toast('Code copié : colle-le sur l\'autre appareil'), () => prompt('Copie ce code :', code)); }
